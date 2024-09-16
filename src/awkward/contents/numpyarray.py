@@ -56,6 +56,16 @@ if TYPE_CHECKING:
 np = NumpyMetadata.instance()
 numpy = Numpy.instance()
 
+import functools
+
+def trace_function_calls(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        print(f"numpyarray.py: Calling function: {func.__name__}")
+        result = func(*args, **kwargs)
+        print(f"numpyarray.py: Function {func.__name__} returned {result}")
+        return result
+    return wrapper
 
 def _kernel_unsupported_cast(dtype):
     """Map a dtype that has no compiled kernel onto the nearest supported one, or
@@ -456,6 +466,7 @@ class NumpyArray(NumpyMeta, Content):
     def __iter__(self):
         return iter(self._data)
 
+    @trace_function_calls
     def _getitem_nothing(self):
         tmp = self._data[0:0]
         return NumpyArray(
@@ -464,15 +475,11 @@ class NumpyArray(NumpyMeta, Content):
             backend=self._backend,
         )
 
+    @trace_function_calls
     def _is_getitem_at_placeholder(self) -> bool:
         return isinstance(self._data, PlaceholderArray)
 
-    def _is_getitem_at_virtual(self) -> bool:
-        is_virtual = (
-            isinstance(self._data, VirtualNDArray) and not self._data.is_materialized
-        )
-        return is_virtual
-
+    @trace_function_calls
     def _getitem_at(self, where: IndexType):
         if not self._backend.nplike.known_data and len(self._data.shape) == 1:
             self._touch_data(recursive=False)
@@ -488,6 +495,7 @@ class NumpyArray(NumpyMeta, Content):
         else:
             return out
 
+    @trace_function_calls
     def _getitem_range(self, start: IndexType, stop: IndexType) -> Content:
         # in non-typetracer mode (and if all lengths are known) we can check if the slice is a no-op
         # (i.e. slicing the full array) and shortcut to avoid noticeable python overhead
@@ -501,11 +509,13 @@ class NumpyArray(NumpyMeta, Content):
 
         return NumpyArray(out, parameters=self._parameters, backend=self._backend)
 
+    @trace_function_calls
     def _getitem_field(
         self, where: str | SupportsIndex, only_fields: tuple[str, ...] = ()
     ) -> Content:
         raise ak._errors.index_error(self, where, "not an array of records")
 
+    @trace_function_calls
     def _getitem_fields(
         self, where: list[str | SupportsIndex], only_fields: tuple[str, ...] = ()
     ) -> Content:
@@ -513,6 +523,7 @@ class NumpyArray(NumpyMeta, Content):
             return self._getitem_range(0, 0)
         raise ak._errors.index_error(self, where, "not an array of records")
 
+    @trace_function_calls
     def _carry(self, carry: Index, allow_lazy: bool) -> Content:
         assert isinstance(carry, ak.index.Index)
         try:
@@ -521,6 +532,7 @@ class NumpyArray(NumpyMeta, Content):
             raise ak._errors.index_error(self, carry.data, str(err)) from err
         return NumpyArray(nextdata, parameters=self._parameters, backend=self._backend)
 
+    @trace_function_calls
     def _getitem_next_jagged(
         self, slicestarts: Index, slicestops: Index, slicecontent: Content, tail
     ) -> Content:
@@ -538,6 +550,7 @@ class NumpyArray(NumpyMeta, Content):
                 slicestarts, slicestops, slicecontent, tail
             )
 
+    @trace_function_calls
     def _getitem_next(
         self,
         head: SliceItem | tuple,
@@ -608,6 +621,7 @@ class NumpyArray(NumpyMeta, Content):
         else:
             raise AssertionError(repr(head))
 
+    @trace_function_calls
     def _offsets_and_flattened(self, axis: int, depth: int) -> tuple[Index, Content]:
         posaxis = maybe_posaxis(self, axis, depth)
         if posaxis is not None and posaxis + 1 == depth:
@@ -618,6 +632,56 @@ class NumpyArray(NumpyMeta, Content):
 
         else:
             raise AxisError(f"axis={axis} exceeds the depth of this array ({depth})")
+
+    @trace_function_calls
+    def _mergeable_next(self, other: Content, mergebool: bool) -> bool:
+        # Is the other content is an identity, or a union?
+        if other.is_identity_like or other.is_union:
+            return True
+        # Is the other array indexed or optional?
+        elif other.is_indexed or other.is_option:
+            return self._mergeable_next(other.content, mergebool)
+        # Otherwise, do the parameters match? If not, we can't merge.
+        elif not type_parameters_equal(self._parameters, other._parameters):
+            return False
+        # Simplify *this* branch to be 1D self
+        elif len(self.shape) > 1:
+            return self._to_regular_primitive()._mergeable_next(other, mergebool)
+
+        elif isinstance(other, ak.contents.NumpyArray):
+            if self._data.ndim != other._data.ndim:
+                return False
+
+            # Obvious fast-path
+            if self.dtype == other.dtype:
+                return True
+
+            # Special-case booleans i.e. {bool, number}
+            elif (
+                np.issubdtype(self.dtype, np.bool_)
+                and np.issubdtype(other.dtype, np.number)
+                or np.issubdtype(self.dtype, np.number)
+                and np.issubdtype(other.dtype, np.bool_)
+            ):
+                return mergebool
+
+            # Currently we're less permissive than NumPy on merging datetimes / timedeltas
+            elif (
+                np.issubdtype(self.dtype, np.datetime64)
+                or np.issubdtype(self.dtype, np.timedelta64)
+                or np.issubdtype(other.dtype, np.datetime64)
+                or np.issubdtype(other.dtype, np.timedelta64)
+            ):
+                return False
+
+            # Default merging (can we cast one to the other)
+            else:
+                return self.backend.nplike.can_cast(
+                    self.dtype, other.dtype
+                ) or self.backend.nplike.can_cast(other.dtype, self.dtype)
+
+        else:
+            return False
 
     def _mergemany(self, others: Sequence[Content]) -> Content:
         if len(others) == 0:
