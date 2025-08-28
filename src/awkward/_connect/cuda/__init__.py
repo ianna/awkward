@@ -55,8 +55,30 @@ dtype_to_ctype = {
 }
 
 
-def min_op(a, b):
+def argmin_op(i, j, values):
+    """Return index of smaller value."""
+    return i if values[i] <= values[j] else j
+
+
+def argmin_reducer(i, j, data):
+    # i and j are indices; data is device array
+    return argmin_op(i, j, data)
+
+
+def min_op_real(a, b):
     return a if a < b else b
+
+
+def min_op_complex(a, b):
+    if abs(a) < abs(b):
+        return a
+    elif abs(b) < abs(a):
+        return b
+    else:
+        if a.real != b.real:
+            return a if a.real < b.real else b
+        else:
+            return a if a.imag < b.imag else b
 
 def fetch_specialization(keys):
     specialized_name = keys[0].replace("'", "") + "<"
@@ -78,11 +100,84 @@ def fetch_specialization(keys):
     return specialized_name
 
 
-def fetch_template_specializations(kernel_dict, cuda_src):
-    # Only signatures whose name matches a __global__ template in the CUDA
-    # sources get specialized. This skips kernels dispatched to cuda.compute
-    # and launchers built from several sub-kernels (e.g. '_a', '_b'), while
-    # including those sub-kernels' own signatures.
+def fetch_template_specializations(kernel_dict):
+    # These cuda kernels consist of multiple kernels that don't have templated
+    # specializations of the same name (e.g. '_a', '_b').
+    kernel_exclusions = [
+        "awkward_Index_nones_as_index",
+        "awkward_ByteMaskedArray_getitem_nextcarry",
+        "awkward_ByteMaskedArray_numnull",
+        "awkward_IndexedArray_numnull",
+        "awkward_IndexedArray_numnull_parents",
+        "awkward_ByteMaskedArray_getitem_nextcarry_outindex",
+        "awkward_ByteMaskedArray_reduce_next_64",
+        "awkward_ByteMaskedArray_reduce_next_nonlocal_nextshifts_64",
+        "awkward_ByteMaskedArray_reduce_next_nonlocal_nextshifts_fromshifts_64",
+        "awkward_Content_getitem_next_missing_jagged_getmaskstartstop",
+        "awkward_IndexedArray_flatten_nextcarry",
+        "awkward_IndexedArray_flatten_none2empty",
+        "awkward_IndexedArray_getitem_nextcarry",
+        "awkward_IndexedArray_getitem_nextcarry_outindex",
+        "awkward_IndexedArray_index_of_nulls",
+        "awkward_IndexedArray_local_preparenext_64",
+        "awkward_IndexedArray_ranges_next_64",
+        "awkward_IndexedArray_ranges_carry_next_64",
+        "awkward_IndexedArray_reduce_next_64",
+        "awkward_IndexedArray_reduce_next_nonlocal_nextshifts_64",
+        "awkward_IndexedArray_reduce_next_nonlocal_nextshifts_fromshifts_64",
+        "awkward_IndexedOptionArray_rpad_and_clip_mask_axis1",
+        "awkward_ListArray_broadcast_tooffsets",
+        "awkward_ListArray_combinations_length",
+        "awkward_ListArray_combinations",
+        "awkward_RegularArray_combinations_64",
+        "awkward_ListArray_compact_offsets",
+        "awkward_ListArray_getitem_jagged_apply",
+        "awkward_ListArray_getitem_jagged_carrylen",
+        "awkward_ListArray_getitem_jagged_descend",
+        "awkward_ListArray_getitem_jagged_numvalid",
+        "awkward_ListArray_getitem_jagged_shrink",
+        "awkward_ListArray_getitem_next_range",
+        "awkward_ListArray_getitem_next_range_carrylength",
+        "awkward_ListArray_getitem_next_range_counts",
+        "awkward_ListArray_min_range",
+        "awkward_ListArray_rpad_and_clip_length_axis1",
+        "awkward_ListArray_rpad_axis1",
+        "awkward_ListOffsetArray_drop_none_indexes",
+        "awkward_ListOffsetArray_reduce_nonlocal_maxcount_offsetscopy_64",
+        "awkward_ListOffsetArray_reduce_nonlocal_outstartsstops_64",
+        "awkward_ListOffsetArray_reduce_local_outoffsets_64",
+        "awkward_UnionArray_regular_index",
+        "awkward_ListOffsetArray_rpad_axis1",
+        "awkward_ListOffsetArray_rpad_length_axis1",
+        "awkward_MaskedArray_getitem_next_jagged_project",
+        "awkward_NumpyArray_rearrange_shifted",
+        "awkward_RecordArray_reduce_nonlocal_outoffsets_64",
+        "awkward_reduce_count_64",
+        "awkward_reduce_sum",
+        "awkward_reduce_sum_bool",
+        "awkward_reduce_sum_bool_complex",
+        "awkward_reduce_sum_complex",
+        "awkward_reduce_sum_int32_bool_64",
+        "awkward_reduce_sum_int64_bool_64",
+        "awkward_reduce_prod",
+        "awkward_reduce_prod_bool",
+        "awkward_reduce_prod_bool_complex",
+        "awkward_reduce_prod_complex",
+        "awkward_reduce_countnonzero",
+        "awkward_reduce_countnonzero_complex",
+        "awkward_reduce_max",
+        "awkward_reduce_max_complex",
+        "awkward_reduce_min",
+        "awkward_reduce_min_complex",
+        "awkward_reduce_argmin",
+        "awkward_sorting_ranges",
+        "awkward_sorting_ranges_length",
+        "awkward_UnionArray_flatten_length",
+        "awkward_UnionArray_flatten_combine",
+        "awkward_UnionArray_nestedfill_tags_index",
+        "awkward_UnionArray_project",
+    ]
+    template_specializations = []
     import re
 
     kernel_templates = set(re.findall(r"__global__\s+void\s+(\w+)\s*\(", cuda_src))
