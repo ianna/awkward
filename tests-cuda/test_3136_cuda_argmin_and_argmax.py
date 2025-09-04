@@ -14,7 +14,7 @@ def cleanup_cuda():
     except cp.cuda.runtime.CUDARuntimeError as e:
         print("GPU error during sync:", e)
     cp._default_memory_pool.free_all_blocks()
-    # FIXME cp.cuda.Device().synchronize()
+    cp.cuda.Device().synchronize()
 
 
 def test_0835_argmin_argmax_axis_None():
