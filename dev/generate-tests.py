@@ -1558,9 +1558,17 @@ def gencudaunittests(specdict):
                             typename = gettype(arg, spec.args)
                             if "List" not in typename:
                                 if arg == "identity":
-                                    f.write(f"    {arg} = {dtypes[0]}({val})\n")
+                                    f.write(
+                                        " " * 4
+                                        + arg
+                                        + " = "
+                                        + str(dtypes[0])
+                                        + "("
+                                        + str(val)
+                                        + ")\n"
+                                    )
                                 else:
-                                    f.write(f"    {arg} = {val}\n")
+                                    f.write(" " * 4 + arg + " = " + str(val) + "\n")
                             if "List" in typename:
                                 count = typename.count("List")
                                 typename = gettypename(typename)

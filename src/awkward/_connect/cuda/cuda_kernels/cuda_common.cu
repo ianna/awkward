@@ -456,6 +456,91 @@ __device__ void atomicProdComplex(T* result_real, T* result_imag, T val_real, T 
     *result_imag = new_imag;
 }
 
+__device__ void atomicMinComplex_with_lock(float* result_real, float* result_imag,
+                                 float data_real, float data_imag,
+                                 int32_t* lockptr) {
+    acquire_lock(lockptr);
+
+    float old_r = *result_real;
+    float old_i = *result_imag;
+
+    if (!(data_real < old_r || (data_real == old_r && data_imag < old_i))) {
+        release_lock(lockptr);
+        return;
+    }
+
+    *result_real = data_real;
+    *result_imag = data_imag;
+
+    release_lock(lockptr);
+}
+
+__device__ void atomicMaxComplex_with_lock(float* result_real, float* result_imag,
+                                 float data_real, float data_imag,
+                                 int32_t* lockptr) {
+    acquire_lock(lockptr);
+
+    float old_r = *result_real;
+    float old_i = *result_imag;
+
+    if (!(data_real > old_r || (data_real == old_r && data_imag > old_i))) {
+        release_lock(lockptr);
+        return;
+    }
+
+    *result_real = data_real;
+    *result_imag = data_imag;
+
+    release_lock(lockptr);
+}
+
+
+// ===== double versions (use lock per output slot) =====
+// Caller MUST pass a pointer to the lock for the parent slot: &locks[parent]
+// locks is int32_t array initialized to 0 on host.
+
+__device__ void atomicMinComplex_with_lock(double* result_real, double* result_imag,
+                                 double data_real, double data_imag,
+                                 int32_t* lockptr) {
+  acquire_lock(lockptr);
+
+  // read current
+  double old_r = *result_real;
+  double old_i = *result_imag;
+
+  // if new is not smaller (lexicographic), just release lock and return
+  if (!(data_real < old_r || (data_real == old_r && data_imag < old_i))) {
+    release_lock(lockptr);
+    return;
+  }
+
+  // write new values (do arithmetic in double before storing to preserve IEEE behaviour)
+  *result_real = data_real;
+  *result_imag = data_imag;
+
+  release_lock(lockptr);
+}
+
+__device__ void atomicMaxComplex_with_lock(double* result_real, double* result_imag,
+                                 double data_real, double data_imag,
+                                 int32_t* lockptr) {
+  acquire_lock(lockptr);
+
+  // read current
+  double old_r = *result_real;
+  double old_i = *result_imag;
+
+  // lexicographic check
+  if (!(data_real > old_r || (data_real == old_r && data_imag > old_i))) {
+    release_lock(lockptr);
+    return;
+  }
+
+  *result_real = data_real;
+  *result_imag = data_imag;
+
+  release_lock(lockptr);
+}
 
 // atomicMulComplex() specialization for float
 __device__ void atomicMulComplex(float* addr_real, float* addr_imag,
@@ -499,129 +584,6 @@ __device__ void atomicMulComplex(double* addr_real, double* addr_imag,
 
     } while (atomicCAS(&addr[0], old0, __double_as_longlong(new_c.x)) != old0 ||
              atomicCAS(&addr[1], old1, __double_as_longlong(new_c.y)) != old1);
-}
-
-
-enum class ARRAY_COMBINATIONS_ERRORS : uint64_t {
-    N_NEGATIVE = 1,               // message: "n must be >= 0"
-    OVERFLOW_IN_COMBINATORICS = 2 // message: "binomial overflow"
-};
-
-
-template <typename I>
-__device__ __forceinline__ I dgcd(I a, I b) {
-  // Euclidean algorithm; inputs non-negative
-  while (b != 0) { I t = a % b; a = b; b = t; }
-  return a;
-}
-
-
-template <typename I>
-__device__ __forceinline__ bool mul_will_overflow(I a, I b) {
-  // check a * b > INT64_MAX (for signed I=int64_t)
-  if (a == 0 || b == 0) return false;
-  if (a < 0 || b < 0) return true; // not expected here
-  const unsigned long long ua = (unsigned long long)a;
-  const unsigned long long ub = (unsigned long long)b;
-  const unsigned long long umax = 0x7fffffffffffffffULL;
-  return ua > umax / ub;
-}
-
-
-template <typename I>
-__device__ __forceinline__ bool binom_safe(
-    I n, I k, I& out, uint64_t* err_code) {
-  // Compute C(n,k) exactly using gcd reductions to keep intermediates small.
-  // Returns false on overflow (err_code set) or invalid inputs.
-  if (k < 0 || n < 0 || k > n) { out = 0; return true; }
-  if (k == 0 || k == n) { out = 1; return true; }
-  if (k + k > n) k = n - k;
-
-  I result = 1;
-  I denom = 1;
-
-  for (I j = 1; j <= k; ++j) {
-    I a = n - j + 1;   // numerator factor
-    I b = j;           // denominator factor
-
-    // Reduce with current numerator/denominator
-    I g1 = dgcd(a, b);
-    a /= g1; b /= g1;
-
-    // Further reduce denominator against current result
-    I g2 = dgcd(result, b);
-    result /= g2; b /= g2;
-
-    // b should now be 1; multiply result *= a with overflow check
-    if (mul_will_overflow<I>(result, a)) {
-        // signal overflow
-        err_code[0] = (err_code[0] < static_cast<uint64_t>(
-            ARRAY_COMBINATIONS_ERRORS::OVERFLOW_IN_COMBINATORICS))
-            ? static_cast<uint64_t>(
-                ARRAY_COMBINATIONS_ERRORS::OVERFLOW_IN_COMBINATORICS)
-            : err_code[0];
-        out = 0;
-        return false;
-    }
-    result *= a;
-    // b must be 1 now if inputs were valid
-  }
-
-  out = result;
-  return true;
-}
-
-
-/**
- * Unrank the k-th combination (lexicographic) of size r from m items.
- * - Without replacement: strictly increasing indices in [0, m-1].
- * - With replacement: nondecreasing indices (via stars-and-bars block sizes).
- *
- * Returns false on overflow; true otherwise. On failure, out[] is unspecified.
- */
-__device__ bool unrank_lex_general(
-    int64_t m, int64_t r, int64_t k, bool replacement,
-    int64_t* out /* length r */, uint64_t* err_code) {
-
-  if (r == 0) return k == 0;  // single empty tuple when k==0
-
-  int64_t prev = -1;  // last chosen index
-  for (int64_t pos = 0; pos < r; ++pos) {
-    // minimal allowed value for this position
-    int64_t v = replacement ? (prev < 0 ? 0 : prev) : (prev + 1);
-
-    // walk v upward until the remaining block covers k
-    while (true) {
-      if (v >= m) return false;  // out of range
-
-      int64_t rem = r - pos - 1;
-      int64_t block_count = 0;
-
-      if (rem == 0) {
-        block_count = 1;
-      } else if (replacement) {
-        // number of (nondecreasing) tails of length rem starting at v
-        // = C((m - v) + rem - 1, rem)
-        int64_t n_top = (m - v) + rem - 1;
-        if (!binom_safe(n_top, rem, block_count, err_code)) return false;
-      } else {
-        // number of (strictly increasing) tails from v+1
-        // = C(m - (v + 1), rem)
-        int64_t n_top = m - (v + 1);
-        if (!binom_safe(n_top, rem, block_count, err_code)) return false;
-      }
-
-      if (k < block_count) {
-        out[pos] = v;
-        prev = v;
-        break;
-      } else {
-        k -= block_count;
-        ++v;
-      }
-    }
-  }
-  return true;
 }
 
 
