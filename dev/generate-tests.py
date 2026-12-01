@@ -25,6 +25,7 @@ CURRENT_DIR = os.path.dirname(os.path.realpath(__file__))
 # wrap `pytest.raises` around the wrong statement.
 CUDA_COMPUTE_KERNELS = {
     "awkward_RegularArray_getitem_next_array_regularize",
+    "awkward_IndexedArray_simplify",
     "awkward_ListOffsetArray_reduce_nonlocal_outstartsstops_64",
     "awkward_ListArray_compact_offsets",
     "awkward_ListArray_broadcast_tooffsets",
@@ -44,6 +45,7 @@ CUDA_COMPUTE_KERNELS = {
 # consume that record; standalone generated tests turn it into an exception.
 CUDA_RETURN_ERROR_KERNELS = {
     "awkward_RegularArray_getitem_next_array_regularize",
+    "awkward_IndexedArray_simplify",
 }
 
 CUDA_CHECK_ERROR_HELPER = """def _checked_kernel(kernel):
