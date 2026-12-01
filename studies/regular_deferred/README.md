@@ -80,3 +80,12 @@ Do not merge based on wrapper-only submission gains. Require completed public
 parity and latency evidence first. True elimination of this barrier would need
 safe device predicates plus guarded propagation across every downstream carry
 and gather consumer; this prototype intentionally does not claim that work.
+
+## Della test wiring correction
+
+Run 18751172 stopped after 408 passing tests because the new public slicing
+regression passed a NumPy selector to a CUDA array. Dispatch correctly rejected
+mixed backends before entering regularization. The test now prepares its CUDA
+selector outside the operation. The comparison worker already uses a CUDA
+selector, so it needs no change. This correction changes no runtime code.
+No complete GPU validation or timings are claimed from the interrupted run.

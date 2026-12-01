@@ -48,8 +48,9 @@ def test_public_regular_slicing_cpu_parity(invalid):
     indices = np.array([0, -1, 8 if invalid else 2], dtype=np.int64)
     with cp.cuda.Stream(non_blocking=True):
         gpu = ak.to_backend(cpu, "cuda")
+        gpu_indices = ak.to_backend(ak.Array(indices), "cuda")
         if invalid:
             with pytest.raises(IndexError, match="index out of range"):
-                gpu[:, indices]
+                gpu[:, gpu_indices]
         else:
-            assert ak.to_list(gpu[:, indices]) == ak.to_list(cpu[:, indices])
+            assert ak.to_list(gpu[:, gpu_indices]) == ak.to_list(cpu[:, indices])
