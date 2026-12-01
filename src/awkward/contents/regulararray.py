@@ -637,19 +637,26 @@ class RegularArray(RegularMeta[Content], Content):
             flathead = nplike.reshape(nplike.asarray(head.data), (-1,))
             regular_flathead = ak.index.Index64.empty(flathead.shape[0], nplike)
             assert regular_flathead.nplike is nplike
-            self._maybe_index_error(
-                self._backend[
-                    "awkward_RegularArray_getitem_next_array_regularize",
-                    regular_flathead.dtype.type,
-                    flathead.dtype.type,
-                ](
-                    regular_flathead.data,
-                    flathead,
-                    flathead.shape[0],
-                    self._size,
-                ),
-                slicer=head,
-            )
+            if self._backend.name == "cuda":
+                from awkward._connect.cuda._regular_boundary import regularized_index
+
+                regular_flathead = regularized_index(
+                    self, head, regular_flathead, flathead, self._size
+                )
+            else:
+                self._maybe_index_error(
+                    self._backend[
+                        "awkward_RegularArray_getitem_next_array_regularize",
+                        regular_flathead.dtype.type,
+                        flathead.dtype.type,
+                    ](
+                        regular_flathead.data,
+                        flathead,
+                        flathead.shape[0],
+                        self._size,
+                    ),
+                    slicer=head,
+                )
 
             nexthead, nexttail = ak._slicing.head_tail(tail)
             if advanced is None or (

@@ -189,7 +189,7 @@ class _Regularize:
             stream=stream,
         )
 
-    def __call__(self, output, source):
+    def __call__(self, output, source, *, keepalive=None):
         status = cp.empty(2, dtype=cp.int64)
         stream = _Stream()
         states = (self.output, self.source, self.status)
@@ -219,6 +219,8 @@ class _Regularize:
                     self.storage_bytes = self.reducer(temp_storage=None, **arguments)
                 storage = cp.empty(self.storage_bytes, dtype=cp.uint8)
                 self.reducer(temp_storage=storage, **arguments)
+                if keepalive is not None:
+                    keepalive.append(storage)
                 self.transform("write", self.write, self.length, stream)
         finally:
             for state in states:
@@ -245,8 +247,26 @@ def regularize(toarray, fromarray, lenarray, size):
             lenarray,
             size,
         )
-        status = setup(toarray, fromarray)
-    row, attempt = status.get().tolist()
+        from awkward._connect.cuda._regular_boundary import _regularize_boundary
+
+        boundary = _regularize_boundary.get()
+        deferred = boundary is not None and boundary[0] is toarray
+        scratch = []
+        status = setup(toarray, fromarray, keepalive=scratch)
+    if deferred:
+        from awkward._connect.cuda import defer_status
+
+        return defer_status(
+            status,
+            boundary[1],
+            stream=cp.cuda.get_current_stream(),
+            keepalive=(toarray, fromarray, *scratch),
+        )
+    return _regular_error(status.get().tolist(), lenarray)
+
+
+def _regular_error(host, lenarray):
+    row, attempt = host
     if row < lenarray:
         return _Error(
             b"index out of range",
