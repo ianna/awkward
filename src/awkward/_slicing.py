@@ -234,8 +234,7 @@ def normalise_item(item, backend: Backend) -> SliceItem:
         return normalize_integer_like(item)
 
     elif isinstance(item, slice):
-        print("    normalize_item::slice", item)
-        return normalize_slice(item, nplike=backend.index_nplike)
+        return normalize_slice(item, nplike=backend.nplike)
 
     elif isinstance(item, str):
         return item

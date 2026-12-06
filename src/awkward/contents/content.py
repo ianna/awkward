@@ -547,13 +547,19 @@ class Content(Meta):
 
     @trace_function_calls
     def __getitem__(self, where):
-        print("   content::__getitem__ of ", self, self.backend)
-        return self._getitem(where)
+        return self._getitem(where, NamedAxis)
 
-    @trace_function_calls
-    def _getitem(self, where):
-        if is_integer_like(where):
-            print("    in content::_getitem: is integer like!", where)
+    def _getitem(self, where, named_axis: Type[NamedAxis] = NamedAxis):
+        # field access is the most common slice by far, and a `str` matches none
+        # of the other cases, so test for it first
+        if isinstance(where, str):
+            return self._getitem_field(where)
+
+        elif is_integer_like(where):
+            # propagate named_axis to output
+            named_axis.mapping = _remove_named_axis(
+                named_axis.mapping, 0, self.purelist_depth
+            )
             return self._getitem_at(ak._slicing.normalize_integer_like(where))
 
         elif isinstance(where, slice) and where.step is None:
@@ -566,20 +572,13 @@ class Content(Meta):
             return self._getitem_range(start, stop)
 
         elif isinstance(where, slice):
-            print("    content::slice???")
-            return self._getitem((where,))
-
-        elif isinstance(where, str):
-            print("    content::str")
-            return self._getitem_field(where)
+            return self._getitem((where,), named_axis)
 
         elif where is np.newaxis:
-            print("    content::axis")
-            return self._getitem((where,))
+            return self._getitem((where,), named_axis)
 
         elif where is Ellipsis:
-            print("    content::Ellipsis")
-            return self._getitem((where,))
+            return self._getitem((where,), named_axis)
 
         elif isinstance(where, tuple):
             print("    content::tuple", where)
@@ -687,8 +686,7 @@ class Content(Meta):
                 return out._getitem_at(0)
 
         elif isinstance(where, ak.highlevel.Array):
-            print("    content::Array")
-            return self._getitem(where.layout)
+            return self._getitem(where.layout, named_axis)
 
         # Convert between nplikes of different backends
         elif (
@@ -830,6 +828,9 @@ class Content(Meta):
     def _is_getitem_at_placeholder(self) -> bool:
         raise NotImplementedError
 
+    def _is_getitem_at_virtual(self) -> bool:
+        raise NotImplementedError
+
     @trace_function_calls
     def _getitem_at(self, where: IndexType):
         raise NotImplementedError
@@ -885,10 +886,6 @@ class Content(Meta):
         return ak.contents.NumpyArray(
             localindex.data, parameters=None, backend=self._backend
         )
-
-    @trace_function_calls
-    def _mergeable_next(self, other: Content, mergebool: bool) -> bool:
-        raise NotImplementedError
 
     def _mergemany(self, others: Sequence[Content]) -> Content:
         raise NotImplementedError

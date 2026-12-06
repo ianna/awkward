@@ -479,6 +479,12 @@ class NumpyArray(NumpyMeta, Content):
     def _is_getitem_at_placeholder(self) -> bool:
         return isinstance(self._data, PlaceholderArray)
 
+    def _is_getitem_at_virtual(self) -> bool:
+        is_virtual = (
+            isinstance(self._data, VirtualNDArray) and not self._data.is_materialized
+        )
+        return is_virtual
+
     @trace_function_calls
     def _getitem_at(self, where: IndexType):
         print("    numpyarray::_getitem_at", self, where)
@@ -499,7 +505,11 @@ class NumpyArray(NumpyMeta, Content):
 
     @trace_function_calls
     def _getitem_range(self, start: IndexType, stop: IndexType) -> Content:
-        print("    numpyarray::_getitem_range start stop", start, stop)
+        # in non-typetracer mode (and if all lengths are known) we can check if the slice is a no-op
+        # (i.e. slicing the full array) and shortcut to avoid noticeable python overhead
+        if self._backend.nplike.known_data and (start == 0 and stop == self.length):
+            return self
+
         try:
             out = self._data[start:stop]
         except IndexError as err:
@@ -630,56 +640,6 @@ class NumpyArray(NumpyMeta, Content):
 
         else:
             raise AxisError(f"axis={axis} exceeds the depth of this array ({depth})")
-
-    @trace_function_calls
-    def _mergeable_next(self, other: Content, mergebool: bool) -> bool:
-        # Is the other content is an identity, or a union?
-        if other.is_identity_like or other.is_union:
-            return True
-        # Is the other array indexed or optional?
-        elif other.is_indexed or other.is_option:
-            return self._mergeable_next(other.content, mergebool)
-        # Otherwise, do the parameters match? If not, we can't merge.
-        elif not type_parameters_equal(self._parameters, other._parameters):
-            return False
-        # Simplify *this* branch to be 1D self
-        elif len(self.shape) > 1:
-            return self._to_regular_primitive()._mergeable_next(other, mergebool)
-
-        elif isinstance(other, ak.contents.NumpyArray):
-            if self._data.ndim != other._data.ndim:
-                return False
-
-            # Obvious fast-path
-            if self.dtype == other.dtype:
-                return True
-
-            # Special-case booleans i.e. {bool, number}
-            elif (
-                np.issubdtype(self.dtype, np.bool_)
-                and np.issubdtype(other.dtype, np.number)
-                or np.issubdtype(self.dtype, np.number)
-                and np.issubdtype(other.dtype, np.bool_)
-            ):
-                return mergebool
-
-            # Currently we're less permissive than NumPy on merging datetimes / timedeltas
-            elif (
-                np.issubdtype(self.dtype, np.datetime64)
-                or np.issubdtype(self.dtype, np.timedelta64)
-                or np.issubdtype(other.dtype, np.datetime64)
-                or np.issubdtype(other.dtype, np.timedelta64)
-            ):
-                return False
-
-            # Default merging (can we cast one to the other)
-            else:
-                return self.backend.nplike.can_cast(
-                    self.dtype, other.dtype
-                ) or self.backend.nplike.can_cast(other.dtype, self.dtype)
-
-        else:
-            return False
 
     def _mergemany(self, others: Sequence[Content]) -> Content:
         if len(others) == 0:

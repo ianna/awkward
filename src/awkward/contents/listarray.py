@@ -342,6 +342,18 @@ class ListArray(ListMeta[Content], Content):
             self._stops.data, PlaceholderArray
         )
 
+    def _is_getitem_at_virtual(self) -> bool:
+        is_virtual_starts = (
+            isinstance(self._starts.data, VirtualNDArray)
+            and not self._starts.data.is_materialized
+        )
+        is_virtual_stops = (
+            isinstance(self._stops.data, VirtualNDArray)
+            and not self._stops.data.is_materialized
+        )
+        is_virtual = is_virtual_starts or is_virtual_stops
+        return is_virtual
+
     @trace_function_calls
     def _getitem_at(self, where: IndexType):
         if not self._backend.nplike.known_data:
@@ -1102,31 +1114,6 @@ class ListArray(ListMeta[Content], Content):
     @trace_function_calls
     def _offsets_and_flattened(self, axis: int, depth: int) -> tuple[Index, Content]:
         return self.to_ListOffsetArray64(True)._offsets_and_flattened(axis, depth)
-
-    @trace_function_calls
-    def _mergeable_next(self, other: Content, mergebool: bool) -> bool:
-        # Is the other content is an identity, or a union?
-        if other.is_identity_like or other.is_union:
-            return True
-        # Is the other array indexed or optional?
-        elif other.is_indexed or other.is_option:
-            return self._mergeable_next(other.content, mergebool)
-        # Otherwise, do the parameters match? If not, we can't merge.
-        elif not type_parameters_equal(self._parameters, other._parameters):
-            return False
-        elif isinstance(
-            other,
-            (
-                ak.contents.RegularArray,
-                ak.contents.ListArray,
-                ak.contents.ListOffsetArray,
-            ),
-        ):
-            return self._content._mergeable_next(other.content, mergebool)
-        elif isinstance(other, ak.contents.NumpyArray) and len(other.shape) > 1:
-            return self._mergeable_next(other._to_regular_primitive(), mergebool)
-        else:
-            return False
 
     def _mergemany(self, others: Sequence[Content]) -> Content:
         if len(others) == 0:
