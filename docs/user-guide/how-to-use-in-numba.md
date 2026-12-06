@@ -25,7 +25,7 @@ ak.numba.register_and_check()
 Passing an array to a function
 ------------------------------
 
-Awkward Arrays can be passed to a JIT-ed Numba functions:
+Awkward Arrays can be passed to JIT-compiled Numba functions:
 
 ```{code-cell} ipython3
 layout = ak.contents.NumpyArray(
@@ -39,7 +39,7 @@ def f(out, obj):
   out[1] = obj[1]
   out[2] = obj[3]
 
-  out = np.zeros(3, dtype=np.float64)
-  f(out, ak.Array(layout))
-  assert out.tolist() == [4.0, 1.1, 3.3]
+out = np.zeros(3, dtype=np.float64)
+f(out, ak.Array(layout))
+assert out.tolist() == [4.0, 1.1, 3.3]
 ```
