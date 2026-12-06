@@ -14,10 +14,32 @@ kernelspec:
 Using arrays in Numba
 =====================
 
-The user guide is a collection of "how to..." guides for common tasks. See the left side-bar (or bring it into view by clicking on the upper-left `≡`) to access the guides, grouped by topic.
+```{code-cell} ipython3
+import awkward as ak
+import numba
+import numpy as np
 
-If you're looking for documentation on a specific function, see the API reference instead.
+ak.numba.register_and_check()
+```
 
-You can test any examples in a new window/tab by clicking on [![Try It! ⭷](https://img.shields.io/badge/-Try%20It%21%20%E2%86%97-orange?style=for-the-badge)](https://awkward-array.org/doc/main/_static/try-it.html).
+Passing an array to a function
+------------------------------
 
-<br><br><br><br><br>
+Awkward Arrays can be passed to JIT-compiled Numba functions:
+
+```{code-cell} ipython3
+layout = ak.contents.NumpyArray(
+  np.array([0.0, 1.1, 2.2, 3.3]),
+  parameters={"some": "stuff", "other": [1, 2, "three"]},
+)
+
+@numba.njit
+def f(out, obj):
+  out[0] = len(obj)
+  out[1] = obj[1]
+  out[2] = obj[3]
+
+out = np.zeros(3, dtype=np.float64)
+f(out, ak.Array(layout))
+assert out.tolist() == [4.0, 1.1, 3.3]
+```
