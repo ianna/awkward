@@ -804,3 +804,9 @@ def test_simple_slice_gpu4():
         expected,
         err_msg=f"Slice of [[1, 2, 3], [0], [4, 5]] should be {expected}, but got {result}",
     )
+
+
+@pytest.mark.parametrize("backend", ["cpu", "cuda"])
+def test_simple_slice_debug_regression(backend):
+    array = ak.Array([[1, 2, 3], [0], [4, 5]], backend=backend)
+    assert array[:, 0].to_list() == [1, 0, 4]
