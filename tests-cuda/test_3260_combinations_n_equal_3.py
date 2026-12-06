@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import cupy as cp
 import numpy as np
 import pytest
@@ -10,10 +12,7 @@ to_list = ak.to_list
 @pytest.fixture(scope="function", autouse=True)
 def cleanup_cuda():
     yield
-    try:
-        cp.cuda.Device().synchronize()  # wait for all kernels
-    except cp.cuda.runtime.CUDARuntimeError as e:
-        print("GPU error during sync:", e)
+    cp.cuda.Device().synchronize()
     cp._default_memory_pool.free_all_blocks()
 
 
