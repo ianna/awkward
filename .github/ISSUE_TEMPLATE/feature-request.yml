@@ -14,6 +14,27 @@ body:
            * [awkward-array.org](https://awkward-array.org/)
 
   - type: textarea
+    id: context-usage
+    attributes:
+      label: "Context & Usage"
+      description: |
+        To help us prioritize and review this issue, please share a bit of real-world context:
+
+        - **What does your workflow look like?** Briefly describe your use case and the kind of data or downstream library (e.g., Coffea, Uproot, or a custom pipeline) you're using Awkward Array with.
+        - **Minimal snippet showing the issue/need:** Paste a short code snippet or link to the relevant issue/discussion. If you provide a reproducer elsewhere in this form, refer to it here.
+        - **How did you discover this bug or limitation?** For example, while running an analysis, seeing an error on a specific dataset/backend, or investigating an existing issue.
+
+        A small synthetic example is welcome; you do not need to share personal details or private data.
+      placeholder: |
+        Workflow and use case:
+
+        Minimal snippet or relevant link:
+
+        How I discovered this:
+    validations:
+      required: true
+
+  - type: textarea
     id: feature
     attributes:
       label: "Description of new feature"
